@@ -137,6 +137,7 @@ final class FocusStore {
         guard await saveRunningTimeBeforeSwitching() else { return }
         var draft = timer.draft
         draft.client = task.clientRef
+        if draft.isInternal { draft.isBillable = false }
         draft.notes = ""
         if let ticketId = task.sourceTicketId {
             // Tickets have no project: reuse the last project logged for this client (changeable in Timer/Review).
@@ -360,7 +361,9 @@ final class FocusStore {
             } catch {
                 lastError = "Time saved, but closing the ticket failed: \(error.localizedDescription)"
             }
-        } else if markComplete, let taskId = finishedTarget?.taskId {
+        } else if markComplete, let taskId = finishedTarget?.taskId,
+                  !(taskId.hasPrefix("local-") && finishedTarget?.clientName == Ref.internalClient.name) {
+            // (Internal tasks live only on this Mac: nothing to complete in Moxie or Notion.)
             let task = inbox.tasks.first { $0.id == taskId }
                 ?? MoxieTask(id: taskId, name: finishedTarget?.name ?? "", projectId: nil, status: nil, parentTaskId: nil,
                              projectTypeId: finishedTarget?.projectTypeId)

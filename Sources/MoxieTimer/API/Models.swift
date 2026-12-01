@@ -5,6 +5,11 @@ import Foundation
 struct MoxieClient: Codable, Identifiable, Hashable {
     let id: String
     let name: String
+
+    /// The built-in "Internal" client: your own admin, planning, marketing… Never sent to Moxie;
+    /// its time is kept on this Mac and mirrored to the Notion Time Tracker only.
+    static let internalClient = MoxieClient(id: Ref.internalClientId, name: "Internal")
+    var isInternal: Bool { id == Ref.internalClientId }
 }
 
 struct MoxieProject: Codable, Identifiable, Hashable {
@@ -255,6 +260,11 @@ struct TimerEvent: Decodable {
 struct Ref: Codable, Hashable {
     var id: String
     var name: String
+
+    static let internalClientId = "internal"
+    static let internalClient = Ref(id: internalClientId, name: "Internal")
+    /// True for the built-in Internal client (see `MoxieClient.internalClient`).
+    var isInternal: Bool { id == Self.internalClientId }
 }
 
 /// What the time is being logged against.
@@ -278,7 +288,12 @@ struct EntryDraft: Codable, Hashable {
         project = nil
         task = nil
         ticket = nil
+        // Internal time is never billed.
+        if newValue?.isInternal == true { billable = false }
     }
+
+    /// Logged against the Internal client: kept local and mirrored to Notion, never sent to Moxie.
+    var isInternal: Bool { client?.isInternal == true }
 
     mutating func setProject(_ newValue: Ref?) {
         guard newValue != project else { return }
@@ -316,6 +331,8 @@ struct LoggedEntry: Codable, Identifiable, Hashable {
     var sendError: String?
 
     var isPending: Bool { pending == true }
+    /// Internal time: never sent to Moxie, only mirrored to Notion.
+    var isInternal: Bool { draft.isInternal }
     /// Ready to send: a client is enough; project, task and ticket are optional.
     var hasCategory: Bool { draft.client != nil }
     var duration: TimeInterval { end.timeIntervalSince(start) }

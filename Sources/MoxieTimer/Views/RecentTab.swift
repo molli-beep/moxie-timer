@@ -340,6 +340,7 @@ private struct EntryRow: View {
     private var statusText: String {
         if let error = entry.sendError { return "Not sent: \(error)" }
         if entry.isPending { return "Held on this Mac for review" }
+        if entry.isInternal { return "Internal: kept on this Mac, mirrored to Notion" }
         return "Sent to Moxie"
     }
 

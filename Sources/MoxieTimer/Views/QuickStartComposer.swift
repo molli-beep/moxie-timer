@@ -130,8 +130,10 @@ struct QuickStartComposer: View {
                     }
                 }
                 .buttonStyle(ChipButtonStyle())
-                .disabled(!canSave)
-                .help("Add to Moxie and keep it in Up next")
+                .disabled(!canSave || client?.isInternal == true)
+                .help(client?.isInternal == true
+                      ? "Internal tasks aren't added to Moxie, so they can't wait in Up next. Use Add & focus."
+                      : "Add to Moxie and keep it in Up next")
                 Button { save(.focus) } label: {
                     HStack(spacing: 6) {
                         if saving == .focus { ProgressView().controlSize(.mini).tint(.white) } else {

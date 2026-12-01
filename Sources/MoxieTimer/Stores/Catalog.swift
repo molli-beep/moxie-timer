@@ -4,7 +4,10 @@ import Observation
 /// Cached clients / projects / tasks / tickets fetched from Moxie for the pickers.
 @MainActor @Observable
 final class Catalog {
-    private(set) var clients: [MoxieClient] = []
+    /// Moxie's clients, sorted. `clients` adds the built-in Internal client on top.
+    private(set) var moxieClients: [MoxieClient] = []
+    /// Every client the pickers offer: Internal first, then Moxie's.
+    var clients: [MoxieClient] { [.internalClient] + moxieClients }
     private(set) var projectsByClient: [String: [MoxieProject]] = [:]
     private(set) var tasksByProject: [String: [MoxieTask]] = [:]
     private(set) var ticketsByClient: [String: [MoxieTicket]] = [:]
@@ -20,21 +23,23 @@ final class Catalog {
     func isLoading(_ key: String) -> Bool { loading.contains(key) }
 
     func reset() {
-        clients = []
+        moxieClients = []
         projectsByClient = [:]
         tasksByProject = [:]
         ticketsByClient = [:]
     }
 
     func loadClients(force: Bool = false) async {
-        guard force || clients.isEmpty else { return }
+        guard force || moxieClients.isEmpty else { return }
         await fetch("clients") { api in
             let result = try await api.clients()
-            self.clients = result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            self.moxieClients = result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
     }
 
     func loadProjects(for client: Ref, force: Bool = false) async {
+        // Internal lives only on this Mac: no Moxie projects, tasks or tickets to fetch.
+        if client.isInternal { projectsByClient[client.id] = []; return }
         guard force || projectsByClient[client.id] == nil else { return }
         await fetch("projects:\(client.id)") { api in
             let result = try await api.projects(clientName: client.name)
@@ -53,6 +58,7 @@ final class Catalog {
     }
 
     func loadTickets(for client: Ref, force: Bool = false) async {
+        if client.isInternal { ticketsByClient[client.id] = []; return }
         guard force || ticketsByClient[client.id] == nil else { return }
         await fetch("tickets:\(client.id)") { api in
             let result = try await api.tickets(clientId: client.id)

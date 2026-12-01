@@ -74,6 +74,10 @@ More detail:
   Syncs, stops and refreshes only write time and task details.
 - **Finish** saves the time and clears the task from Up next. Closing tasks and tickets in Moxie from the widget is
   opt-in (Settings → Focus).
+- **Internal work:** pick the **Internal** client (always at the top of the client list) for your own admin,
+  planning, marketing and other non-client work. Internal time is never sent to Moxie and is never billable. It
+  stays on your Mac, shows up in Insights, and is mirrored into the Notion Time Tracker as rows named
+  "Internal · *what you worked on* · *date*". **Add & focus** on Internal works without creating a Moxie task.
 
 ## Time you can trust
 

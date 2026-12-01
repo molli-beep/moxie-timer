@@ -157,9 +157,20 @@ final class TimerStore {
         return try await send(entry, isNew: true)
     }
 
-    /// Pushes one entry to Moxie and marks it sent.
+    /// Pushes one entry to Moxie and marks it sent. Internal entries skip Moxie: they're marked logged
+    /// here and the Notion sync mirrors them into the Time Tracker.
     @discardableResult
     func send(_ entry: LoggedEntry, isNew: Bool = false) async throws -> LoggedEntry {
+        if entry.isInternal {
+            guard entry.end > entry.start else { throw LogError.invalidRange }
+            var logged = entry
+            logged.pending = nil
+            logged.sendError = nil
+            notice = nil
+            if isNew { history.add(logged) } else { history.update(logged) }
+            onEntrySent?()
+            return logged
+        }
         guard let api = settings.makeAPI(), settings.isConfigured else { throw LogError.notConfigured }
         guard let client = entry.draft.client else { throw LogError.missingClientOrProject }
         guard entry.end > entry.start else { throw LogError.invalidRange }

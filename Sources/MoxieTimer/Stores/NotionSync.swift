@@ -6,7 +6,8 @@ import Observation
 /// Projects and task details (name, due date, priority, description, links) flow Moxie → Notion. Only the
 /// properties listed in `TaskFields`/`ProjectFields` are ever written, so everything added in Notion for
 /// planning (Area, Owner, Effort, Launch phase…) survives every sync. Time logged from this widget is
-/// mirrored into the Time Tracker as one row per entry, linked to its task.
+/// mirrored into the Time Tracker as one row per entry, linked to its task. Time on the built-in Internal
+/// client never goes to Moxie; it's mirrored here as rows named "Internal · …" with no task link.
 ///
 /// Task **Status** is different: Notion is the source of truth, and a Make scenario pushes it to Moxie
 /// (complete/reopen). The sync never writes a task's Status and never maps Moxie's state onto it. The app
@@ -704,22 +705,37 @@ final class NotionSync {
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
         for entry in history.entries where !entry.isPending && entry.start >= cutoff {
-            guard links.entries[entry.id] == nil,
-                  let task = entry.draft.task, let taskPage = taskPages[task.id] else { continue }
+            guard links.entries[entry.id] == nil else { continue }
             let minutes = (entry.duration / 60).rounded()
             guard minutes >= 1 else { continue }
-            let properties: [String: Any] = [
-                TimeFields.name: NotionAPI.title("\(task.name) · \(formatter.string(from: entry.start))"),
+            let day = formatter.string(from: entry.start)
+            var properties: [String: Any] = [
                 TimeFields.start: NotionAPI.date(entry.start, time: true),
                 TimeFields.end: NotionAPI.date(entry.end, time: true),
                 TimeFields.minutes: NotionAPI.number(minutes),
-                TimeFields.task: NotionAPI.relation([taskPage]),
             ]
+            if entry.isInternal {
+                // Internal time never reaches Moxie, so this row is its only record outside the Mac. It has no
+                // Notion task to link to; the name carries what it was, prefixed "Internal" for filtering.
+                properties[TimeFields.name] = NotionAPI.title("Internal · \(Self.internalLabel(entry)) · \(day)")
+            } else {
+                guard let task = entry.draft.task, let taskPage = taskPages[task.id] else { continue }
+                properties[TimeFields.name] = NotionAPI.title("\(task.name) · \(day)")
+                properties[TimeFields.task] = NotionAPI.relation([taskPage])
+            }
             let id = try await notion.createPage(dataSource: settings.notionTimeDB, properties: properties)
             links.entries[entry.id] = id
             counts.entries += 1
             await pace()
         }
+    }
+
+    /// What an Internal entry was: its task, else the first line of its notes, else "Internal work".
+    private static func internalLabel(_ entry: LoggedEntry) -> String {
+        if let task = entry.draft.task?.name, !task.isEmpty { return task }
+        let firstLine = entry.draft.notes.split(whereSeparator: \.isNewline).first
+            .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return firstLine.isEmpty ? "Internal work" : String(firstLine.prefix(120))
     }
 
     // MARK: Helpers

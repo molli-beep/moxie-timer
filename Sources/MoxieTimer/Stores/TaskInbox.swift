@@ -162,6 +162,16 @@ final class TaskInbox {
     /// Quick capture: creates the task in Moxie, assigned to me.
     @discardableResult
     func create(name: String, client: Ref?, project: Ref?, due: Date?) async throws -> MoxieTask {
+        // Internal work never goes to Moxie: a local stand-in is enough to focus and track time on it.
+        if client?.isInternal == true {
+            return MoxieTask(
+                id: "local-\(UUID().uuidString)", name: name, projectId: nil, status: nil, parentTaskId: nil,
+                clientId: Ref.internalClientId,
+                client: .init(id: Ref.internalClientId, name: Ref.internalClient.name),
+                project: nil,
+                dueDate: due.map { MoxieTask.dayFormatter.string(from: $0) }
+            )
+        }
         guard let api = settings.makeAPI() else { throw LogError.notConfigured }
         let email = settings.userEmail.trimmingCharacters(in: .whitespaces)
         let request = TaskCreateRequest(
