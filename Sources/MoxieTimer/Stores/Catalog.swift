@@ -38,8 +38,14 @@ final class Catalog {
     }
 
     func loadProjects(for client: Ref, force: Bool = false) async {
-        // Internal lives only on this Mac: no Moxie projects, tasks or tickets to fetch.
-        if client.isInternal { projectsByClient[client.id] = []; return }
+        // Internal lives in Notion, not Moxie: its projects are the ones linked to the Internal client there.
+        if client.isInternal {
+            await fetchNotion("projects:\(client.id)") { notion in
+                self.projectsByClient[client.id] = try await notion.projects()
+                    .sorted { ($0.isActive ? 0 : 1, $0.name.lowercased()) < ($1.isActive ? 0 : 1, $1.name.lowercased()) }
+            }
+            return
+        }
         guard force || projectsByClient[client.id] == nil else { return }
         await fetch("projects:\(client.id)") { api in
             let result = try await api.projects(clientName: client.name)
@@ -51,6 +57,13 @@ final class Catalog {
 
     func loadTasks(for project: Ref, force: Bool = false) async {
         guard force || tasksByProject[project.id] == nil else { return }
+        if InternalNotion.pageId(from: project.id) != nil {
+            await fetchNotion("tasks:\(project.id)") { notion in
+                self.tasksByProject[project.id] = try await notion.tasks(in: project)
+                    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            }
+            return
+        }
         await fetch("tasks:\(project.id)") { api in
             let result = try await api.tasks(projectId: project.id)
             self.tasksByProject[project.id] = result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -83,6 +96,22 @@ final class Catalog {
             ticketsByClient[client.id, default: []].insert(ticket, at: 0)
         }
         return ticket
+    }
+
+    private func fetchNotion(_ key: String, _ work: (InternalNotion) async throws -> Void) async {
+        guard let notion = InternalNotion(settings: settings) else {
+            lastError = "Internal projects come from Notion: add the Notion token in Settings → Notion."
+            return
+        }
+        guard !loading.contains(key) else { return }
+        loading.insert(key)
+        defer { loading.remove(key) }
+        do {
+            try await work(notion)
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
     }
 
     private func fetch(_ key: String, _ work: (MoxieAPI) async throws -> Void) async {

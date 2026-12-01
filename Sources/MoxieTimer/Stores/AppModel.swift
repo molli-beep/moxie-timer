@@ -129,7 +129,8 @@ final class AppModel {
         timer.onStartedOnTask = { taskId in
             guard settings.autoInProgress else { return }
             Task {
-                if await notion.markInProgressIfToDo(taskId: taskId) {
+                // Internal tasks (notion-…) have no Moxie side to mirror.
+                if await notion.markInProgressIfToDo(taskId: taskId), !taskId.hasPrefix(InternalNotion.idPrefix) {
                     await focus.mirrorInProgressToMoxie(taskId: taskId)
                 }
             }

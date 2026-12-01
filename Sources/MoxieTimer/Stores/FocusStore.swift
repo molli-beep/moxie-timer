@@ -361,9 +361,11 @@ final class FocusStore {
             } catch {
                 lastError = "Time saved, but closing the ticket failed: \(error.localizedDescription)"
             }
-        } else if markComplete, let taskId = finishedTarget?.taskId,
-                  !(taskId.hasPrefix("local-") && finishedTarget?.clientName == Ref.internalClient.name) {
-            // (Internal tasks live only on this Mac: nothing to complete in Moxie or Notion.)
+        } else if markComplete, let taskId = finishedTarget?.taskId, finishedTarget?.clientName == Ref.internalClient.name,
+                  taskId.hasPrefix(InternalNotion.idPrefix) || taskId.hasPrefix("local-") {
+            // Internal tasks live in Notion only: nothing to complete in Moxie.
+            if taskId.hasPrefix(InternalNotion.idPrefix) { message += await notionDone(taskId: taskId) }
+        } else if markComplete, let taskId = finishedTarget?.taskId {
             let task = inbox.tasks.first { $0.id == taskId }
                 ?? MoxieTask(id: taskId, name: finishedTarget?.name ?? "", projectId: nil, status: nil, parentTaskId: nil,
                              projectTypeId: finishedTarget?.projectTypeId)

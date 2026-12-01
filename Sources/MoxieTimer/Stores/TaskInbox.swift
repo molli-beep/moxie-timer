@@ -162,14 +162,21 @@ final class TaskInbox {
     /// Quick capture: creates the task in Moxie, assigned to me.
     @discardableResult
     func create(name: String, client: Ref?, project: Ref?, due: Date?) async throws -> MoxieTask {
-        // Internal work never goes to Moxie: a local stand-in is enough to focus and track time on it.
+        // Internal work never goes to Moxie: the task is created in Notion's Task Tracker, on the Internal
+        // client (and project, when picked). If Notion can't be reached, a local stand-in still lets you
+        // focus; the Notion sync creates the task when it mirrors the time.
         if client?.isInternal == true {
+            let dueDay = due.map { MoxieTask.dayFormatter.string(from: $0) }
+            if let notion = InternalNotion(settings: settings),
+               let page = try? await notion.createTask(name: name, project: project, due: dueDay) {
+                return InternalNotion.task(id: page, name: name, project: project, due: dueDay)
+            }
             return MoxieTask(
-                id: "local-\(UUID().uuidString)", name: name, projectId: nil, status: nil, parentTaskId: nil,
+                id: "local-\(UUID().uuidString)", name: name, projectId: project?.id, status: nil, parentTaskId: nil,
                 clientId: Ref.internalClientId,
-                client: .init(id: Ref.internalClientId, name: Ref.internalClient.name),
-                project: nil,
-                dueDate: due.map { MoxieTask.dayFormatter.string(from: $0) }
+                client: .init(id: Ref.internalClientId, name: InternalNotion.clientName),
+                project: project.map { .init(id: $0.id, name: $0.name) },
+                dueDate: dueDay
             )
         }
         guard let api = settings.makeAPI() else { throw LogError.notConfigured }

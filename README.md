@@ -75,9 +75,11 @@ More detail:
 - **Finish** saves the time and clears the task from Up next. Closing tasks and tickets in Moxie from the widget is
   opt-in (Settings → Focus).
 - **Internal work:** pick the **Internal** client (always at the top of the client list) for your own admin,
-  planning, marketing and other non-client work. Internal time is never sent to Moxie and is never billable. It
-  stays on your Mac, shows up in Insights, and is mirrored into the Notion Time Tracker as rows named
-  "Internal · *what you worked on* · *date*". **Add & focus** on Internal works without creating a Moxie task.
+  marketing and launch work. Internal time is never sent to Moxie and is never billable. Its projects are the
+  Notion projects linked to the Internal page in Clients, and their open tasks show in the task picker.
+  **Add & focus** on Internal creates the task in Notion's Task Tracker, not Moxie. Each entry is mirrored into
+  the Time Tracker linked to its task, so the Client column shows Internal. Time with no task picked gets a
+  Notion task named after what you worked on: in its project when you picked one, otherwise client only.
 
 ## Time you can trust
 

@@ -7,7 +7,8 @@ import Observation
 /// properties listed in `TaskFields`/`ProjectFields` are ever written, so everything added in Notion for
 /// planning (Area, Owner, Effort, Launch phase…) survives every sync. Time logged from this widget is
 /// mirrored into the Time Tracker as one row per entry, linked to its task. Time on the built-in Internal
-/// client never goes to Moxie; it's mirrored here as rows named "Internal · …" with no task link.
+/// client never goes to Moxie: it links to a Task Tracker task on Notion's Internal client (and project, when
+/// one was picked), creating that task when the entry wasn't on one.
 ///
 /// Task **Status** is different: Notion is the source of truth, and a Make scenario pushes it to Moxie
 /// (complete/reopen). The sync never writes a task's Status and never maps Moxie's state onto it. The app
@@ -50,6 +51,9 @@ final class NotionSync {
         var tasks: [String: Link] = [:]
         /// LoggedEntry id → Time Tracker page id.
         var entries: [String: String] = [:]
+        /// Internal work with no Notion task picked: "label|project page" → the Task Tracker page made for it,
+        /// so repeat entries for the same thing share one task. Optional so older files still decode.
+        var internalTasks: [String: String]? = nil
         /// Moxie task id → Notion status last read, so the widget can show it between syncs. Display only.
         /// (Older versions also saved "statusOverrides" here and wrote them on the next sync; that key is
         /// now ignored when the file is read and dropped the next time it's saved.)
@@ -161,6 +165,8 @@ final class NotionSync {
     /// The task's Notion page, read fresh (never from cache), or nil when there's no single page for it or
     /// the saved link now points at a page with a different Moxie Task ID. `action` labels the log lines.
     private func freshTaskPage(for taskId: String, notion: NotionAPI, action: String) async throws -> NotionAPI.Page? {
+        // Internal tasks live only in Notion: the id is the page itself.
+        if let page = InternalNotion.pageId(from: taskId) { return try await notion.page(page) }
         guard let pageId = try await taskPageId(for: taskId, notion: notion) else {
             log("\(action): no single Notion task carries Moxie Task ID \(taskId); Status not touched")
             return nil
@@ -256,7 +262,7 @@ final class NotionSync {
             log("projects: \(projects.pageByMoxieId.count) linked (\(counts.projectsCreated) created, \(counts.projectsUpdated) updated)")
             let taskPages = try await syncTasks(notion: notion, moxie: moxie, clientPages: clientPages, projects: projects, counts: &counts)
             log("tasks: \(taskPages.count) linked (\(counts.tasksCreated) created, \(counts.tasksUpdated) updated)")
-            try await syncTimeEntries(notion: notion, taskPages: taskPages, counts: &counts)
+            try await syncTimeEntries(notion: notion, taskPages: taskPages, clientPages: clientPages, counts: &counts)
             persist()
             lastSynced = .now
             summary = counts.description
@@ -699,7 +705,7 @@ final class NotionSync {
     }
 
     /// Mirrors every entry sent to Moxie in the last 60 days whose task has a Notion page, once each.
-    private func syncTimeEntries(notion: NotionAPI, taskPages: [String: String], counts: inout Counts) async throws {
+    private func syncTimeEntries(notion: NotionAPI, taskPages: [String: String], clientPages: [String: String], counts: inout Counts) async throws {
         let cutoff = Date.now.addingTimeInterval(-60 * 86_400)
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
@@ -715,9 +721,11 @@ final class NotionSync {
                 TimeFields.minutes: NotionAPI.number(minutes),
             ]
             if entry.isInternal {
-                // Internal time never reaches Moxie, so this row is its only record outside the Mac. It has no
-                // Notion task to link to; the name carries what it was, prefixed "Internal" for filtering.
-                properties[TimeFields.name] = NotionAPI.title("Internal · \(Self.internalLabel(entry)) · \(day)")
+                // Internal time never reaches Moxie. It links to a Task Tracker task on the Internal client (and
+                // its project, if any), so the Time Tracker's Client rollup shows Internal.
+                guard let taskPage = try await internalTaskPage(for: entry, notion: notion, clientPages: clientPages) else { continue }
+                properties[TimeFields.name] = NotionAPI.title("\(Self.internalLabel(entry)) · \(day)")
+                properties[TimeFields.task] = NotionAPI.relation([taskPage])
             } else {
                 guard let task = entry.draft.task, let taskPage = taskPages[task.id] else { continue }
                 properties[TimeFields.name] = NotionAPI.title("\(task.name) · \(day)")
@@ -728,6 +736,25 @@ final class NotionSync {
             counts.entries += 1
             await pace()
         }
+    }
+
+    /// The Task Tracker page an Internal entry's time links to: the Notion task picked for it, else one
+    /// made (once) from what the entry was, on the Internal client and its project when one was picked.
+    private func internalTaskPage(for entry: LoggedEntry, notion: NotionAPI, clientPages: [String: String]) async throws -> String? {
+        if let page = InternalNotion.pageId(from: entry.draft.task?.id) { return page }
+        let label = Self.internalLabel(entry)
+        let projectPage = InternalNotion.pageId(from: entry.draft.project?.id)
+        let key = "\(label.lowercased())|\(projectPage ?? "")"
+        if let page = links.internalTasks?[key] { return page }
+        let clientPage = clientPage(named: InternalNotion.clientName, in: clientPages)
+        if clientPage == nil { log("warning: no “\(InternalNotion.clientName)” page in Clients; Internal task “\(label)” has no client") }
+        let internalNotion = InternalNotion(api: notion, clientsDB: settings.notionClientsDB,
+                                      projectsDB: settings.notionProjectsDB, tasksDB: settings.notionTasksDB)
+        let page = try await internalNotion.createTask(name: label, project: entry.draft.project, due: nil, clientPage: clientPage)
+        links.internalTasks = (links.internalTasks ?? [:]).merging([key: page]) { _, new in new }
+        log("internal: created Notion task “\(label)”\(projectPage == nil ? " (client only)" : " in its project")")
+        await pace()
+        return page
     }
 
     /// What an Internal entry was: its task, else the first line of its notes, else "Internal work".
